@@ -45,9 +45,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build images (native arm64)
-        # Produces openwisp/openwisp-*:edge locally (OPENWISP_VERSION=edge in .env).
-        run: make compose-build
+      - name: Build base image (native arm64)
+        # Produces openwisp/openwisp-base:edge (FROM python:3.14-slim-trixie, multi-arch).
+        run: make base-build
+
+      - name: Build runtime images (native arm64)
+        # Build only the services whose bases are arm64-capable. Excluded:
+        #   - openvpn:    base lisenet/openvpn is amd64-only and unused by the deployment.
+        #   - freeradius: base freeradius/freeradius-server is amd64-only; handled
+        #                 separately by rebasing onto an arm64 FreeRADIUS.
+        # docker compose build only builds the named services (base is already built above).
+        run: docker compose build dashboard api websocket nginx postfix
 
       - name: Tag and push runtime images to GHCR
         env:
@@ -55,7 +63,7 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          images="openwisp-dashboard openwisp-api openwisp-websocket openwisp-nginx openwisp-freeradius openwisp-postfix"
+          images="openwisp-dashboard openwisp-api openwisp-websocket openwisp-nginx openwisp-postfix"
           for image in $images; do
             docker tag "openwisp/${image}:edge" "${OWNER}/${image}:${VERSION}"
             docker push "${OWNER}/${image}:${VERSION}"
