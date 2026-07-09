@@ -1,0 +1,63 @@
+name: Build ARM64 images to GHCR
+
+# Builds the OpenWISP application images natively on an arm64 runner and pushes
+# them to this fork's GitHub Container Registry (ghcr.io/<owner>/openwisp-*).
+#
+# Why this fork exists: the upstream openwisp/openwisp-* images on Docker Hub are
+# published for linux/amd64 only, so they fail with "exec format error" on the
+# arm64 Raspberry Pi k3s cluster in home-infra. Building here on a native arm64
+# runner produces arm64 images with no emulation and no Dockerfile changes
+# (the images are plain debian/python + apt + pip, all arch-agnostic).
+#
+# Only the 6 images consumed at runtime by the k3s deployment are pushed. The
+# openwisp-base image is a build-time parent baked into the derived images, and
+# openwisp-nfs / openwisp-openvpn are not used by the deployment, so none of
+# those are published.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "docker-openwisp git ref (tag/branch) to build from"
+        required: true
+        default: "25.10.4"
+      version:
+        description: "Image tag to publish to GHCR (usually matches ref)"
+        required: true
+        default: "25.10.4"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm   # native arm64 GitHub-hosted runner (free for public repos)
+    permissions:
+      contents: read
+      packages: write           # allows pushing to ghcr.io via GITHUB_TOKEN
+    steps:
+      - name: Checkout build ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build images (native arm64)
+        # Produces openwisp/openwisp-*:edge locally (OPENWISP_VERSION=edge in .env).
+        run: make compose-build
+
+      - name: Tag and push runtime images to GHCR
+        env:
+          OWNER: ghcr.io/${{ github.repository_owner }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          images="openwisp-dashboard openwisp-api openwisp-websocket openwisp-nginx openwisp-freeradius openwisp-postfix"
+          for image in $images; do
+            docker tag "openwisp/${image}:edge" "${OWNER}/${image}:${VERSION}"
+            docker push "${OWNER}/${image}:${VERSION}"
+            echo "pushed ${OWNER}/${image}:${VERSION}"
+          done
