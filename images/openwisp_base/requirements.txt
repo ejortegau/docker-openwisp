@@ -1,3 +1,9 @@
+# Pin cryptography to the version the upstream 25.10.4 release shipped
+# (openwisp/openwisp-dashboard:25.10.4). Building this old release today otherwise
+# resolves cryptography>=49, which dropped the GEN_EMAIL binding that pyOpenSSL
+# 25.3.0 still references, breaking `import OpenSSL` on startup. This file is
+# installed after the OpenWISP modules, so the pin takes effect.
+cryptography==48.0.0
 channels_redis
 service_identity
 django-redis
